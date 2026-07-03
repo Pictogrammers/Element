@@ -555,3 +555,109 @@ describe("forEach id alias", () => {
   });
 
 });
+
+describe("forEach disconnect", () => {
+
+  const HELLO_DC_ITEM = 'hello-dc-item';
+
+  @Component({
+    selector: HELLO_DC_ITEM,
+    template: '<span part="label"></span>'
+  })
+  class HelloDcItem extends HTMLElement {
+    @Prop() index: number;
+    @Prop() label: string = '';
+    @Part() $label: HTMLSpanElement;
+
+    render(changes: any) {
+      if (changes.label) {
+        this.$label.textContent = this.label;
+      }
+    }
+  }
+
+  const HELLO_DC_WORLD = 'hello-dc-world';
+
+  let disconnectLog: { el: HTMLElement; label: string }[] = [];
+
+  @Component({
+    selector: HELLO_DC_WORLD,
+    template: '<div part="list"></div>'
+  })
+  class HelloDcWorld extends HTMLElement {
+    @Prop() items: any[] = [];
+    @Part() $list: HTMLDivElement;
+
+    connectedCallback() {
+      forEach({
+        container: this.$list,
+        items: this.items,
+        type() { return HelloDcItem; },
+        disconnect($item, item) {
+          disconnectLog.push({ el: $item, label: (item as any).label });
+        }
+      });
+    }
+  }
+
+  beforeEach(() => {
+    disconnectLog = [];
+    document.body.appendChild(document.createElement(HELLO_DC_WORLD));
+  });
+
+  afterEach(() => {
+    while (document.body.firstChild) {
+      document.body.removeChild(document.body.firstChild);
+    }
+  });
+
+  test('pop fires disconnect for last rendered item', () => {
+    const component = selectComponent<HelloDcWorld>(HELLO_DC_WORLD);
+    component.items = [{ label: 'a' }, { label: 'b' }];
+    expect(component.$list.children.length).toBe(2);
+    component.items.pop();
+    expect(disconnectLog.length).toBe(1);
+    expect(disconnectLog[0].label).toBe('b');
+    expect(component.$list.children.length).toBe(1);
+  });
+
+  test('shift fires disconnect for first rendered item', () => {
+    const component = selectComponent<HelloDcWorld>(HELLO_DC_WORLD);
+    component.items = [{ label: 'a' }, { label: 'b' }];
+    component.items.shift();
+    expect(disconnectLog.length).toBe(1);
+    expect(disconnectLog[0].label).toBe('a');
+    expect(component.$list.children.length).toBe(1);
+    expect((component.$list.children[0] as HelloDcItem).label).toBe('b');
+  });
+
+  test('splice fires disconnect for each deleted item', () => {
+    const component = selectComponent<HelloDcWorld>(HELLO_DC_WORLD);
+    component.items = [{ label: 'a' }, { label: 'b' }, { label: 'c' }];
+    component.items.splice(0, 2);
+    expect(disconnectLog.length).toBe(2);
+    expect(disconnectLog[0].label).toBe('a');
+    expect(disconnectLog[1].label).toBe('b');
+    expect(component.$list.children.length).toBe(1);
+    expect((component.$list.children[0] as HelloDcItem).label).toBe('c');
+  });
+
+  test('disconnect receives the element before it is removed', () => {
+    const component = selectComponent<HelloDcWorld>(HELLO_DC_WORLD);
+    component.items = [{ label: 'a' }];
+    component.items.pop();
+    expect(disconnectLog[0].el).toBeInstanceOf(HTMLElement);
+    expect(disconnectLog[0].el.isConnected).toBe(false);
+  });
+
+  test('swap (full replace) fires disconnect for all previous items', () => {
+    const component = selectComponent<HelloDcWorld>(HELLO_DC_WORLD);
+    component.items = [{ label: 'a' }, { label: 'b' }];
+    component.items = [{ label: 'c' }];
+    expect(disconnectLog.length).toBe(2);
+    expect(disconnectLog.map(d => d.label)).toEqual(['a', 'b']);
+    expect(component.$list.children.length).toBe(1);
+    expect((component.$list.children[0] as HelloDcItem).label).toBe('c');
+  });
+
+});

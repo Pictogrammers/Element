@@ -617,7 +617,9 @@ export function forEach({ container, items, type, create, connect, disconnect, u
       case Mutation.pop: {
         const poppedRaw = localItems[localItems.length - 1];
         if (poppedRaw !== undefined && isRendered(poppedRaw)) {
-          container.children[container.children.length - 1].remove();
+          const $el = elementMap.get(poppedRaw)!;
+          disconnect && disconnect($el, createProxy(poppedRaw));
+          $el.remove();
           elementMap.delete(poppedRaw);
         }
         localItems.pop();
@@ -644,7 +646,9 @@ export function forEach({ container, items, type, create, connect, disconnect, u
       case Mutation.shift: {
         const shiftedRaw = localItems[0];
         if (shiftedRaw !== undefined && isRendered(shiftedRaw)) {
-          container.children[0].remove();
+          const $el = elementMap.get(shiftedRaw)!;
+          disconnect && disconnect($el, createProxy(shiftedRaw));
+          $el.remove();
           elementMap.delete(shiftedRaw);
         }
         localItems.shift();
@@ -679,7 +683,9 @@ export function forEach({ container, items, type, create, connect, disconnect, u
         const deletedRaws = localItems.slice(startIndex, startIndex + deleteCount);
         deletedRaws.forEach((rawItem) => {
           if (isRendered(rawItem)) {
-            container.children[domStart].remove();
+            const $el = elementMap.get(rawItem)!;
+            disconnect && disconnect($el, createProxy(rawItem));
+            $el.remove();
             elementMap.delete(rawItem);
           }
         });
