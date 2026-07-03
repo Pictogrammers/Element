@@ -390,7 +390,10 @@ export function Local(key: string): any {
                 }
                 const storeKey = `${key}:${k}`;
                 if (window.localStorage.getItem(storeKey) === null) {
-                  return initialValue.get(k);
+                  const keyValue = initialValue.get(k);
+                  return Array.isArray(keyValue) || isObject(keyValue)
+                    ? JSON.parse(JSON.stringify(keyValue))
+                    : keyValue; 
                 } else {
                   return JSON.parse(window.localStorage.getItem(storeKey) ?? 'null');
                 }
@@ -402,7 +405,6 @@ export function Local(key: string): any {
                 }
                 const storeKey = `${key}:${k}`;
                 if (v === null || JSON.stringify(v) === JSON.stringify(initialValue.get(k))) {
-                  // todo? Reset to initial value
                   window.localStorage.removeItem(storeKey);
                 } else {
                   window.localStorage.setItem(storeKey, JSON.stringify(v));
