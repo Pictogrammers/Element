@@ -661,3 +661,121 @@ describe("forEach disconnect", () => {
   });
 
 });
+
+describe("forEach private Prop", () => {
+
+  const HELLO_PRIV_ITEM = 'hello-priv-item';
+
+  @Component({
+    selector: HELLO_PRIV_ITEM,
+    template: '<span part="count"></span>'
+  })
+  class HelloPrivItem extends HTMLElement {
+    @Prop() index: number;
+    @Prop() count: number = 0;
+    @Part() $count: HTMLSpanElement;
+
+    render() {
+      this.$count.textContent = `${this.count}`;
+    }
+  }
+
+  const HELLO_PRIV_WORLD = 'hello-priv-world';
+
+  @Component({
+    selector: HELLO_PRIV_WORLD,
+    template: '<div part="list"></div>'
+  })
+  class HelloPrivWorld extends HTMLElement {
+    @Prop() #items: any[] = [];
+    @Part() $list: HTMLDivElement;
+
+    connectedCallback() {
+      forEach({
+        container: this.$list,
+        items: this.#items,
+        type() { return HelloPrivItem; }
+      });
+    }
+
+    push(item: any) { this.#items.push(item); }
+    pop() { this.#items.pop(); }
+    shift() { this.#items.shift(); }
+    splice(start: number, deleteCount: number, ...newItems: any[]) {
+      (this.#items as any).splice(start, deleteCount, ...newItems);
+    }
+    updateItem(index: number, key: string, value: any) {
+      (this.#items as any)[index][key] = value;
+    }
+  }
+
+  beforeEach(() => {
+    document.body.appendChild(document.createElement(HELLO_PRIV_WORLD));
+  });
+
+  afterEach(() => {
+    while (document.body.firstChild) {
+      document.body.removeChild(document.body.firstChild);
+    }
+  });
+
+  test('should be registered', () => {
+    expect(customElements.get(HELLO_PRIV_WORLD)).toBeDefined();
+  });
+
+  test('push adds element to DOM', () => {
+    const component = selectComponent<HelloPrivWorld>(HELLO_PRIV_WORLD);
+    component.push({ count: 5 });
+    expect(component.$list.children.length).toBe(1);
+    expect((component.$list.children[0] as HelloPrivItem).count).toBe(5);
+    expect((component.$list.children[0] as HelloPrivItem).index).toBe(0);
+  });
+
+  test('multiple pushes render in order', () => {
+    const component = selectComponent<HelloPrivWorld>(HELLO_PRIV_WORLD);
+    component.push({ count: 1 });
+    component.push({ count: 2 });
+    expect(component.$list.children.length).toBe(2);
+    expect((component.$list.children[0] as HelloPrivItem).count).toBe(1);
+    expect((component.$list.children[1] as HelloPrivItem).count).toBe(2);
+  });
+
+  test('pop removes last element from DOM', () => {
+    const component = selectComponent<HelloPrivWorld>(HELLO_PRIV_WORLD);
+    component.push({ count: 1 });
+    component.push({ count: 2 });
+    component.pop();
+    expect(component.$list.children.length).toBe(1);
+    expect((component.$list.children[0] as HelloPrivItem).count).toBe(1);
+  });
+
+  test('shift removes first element and updates indices', () => {
+    const component = selectComponent<HelloPrivWorld>(HELLO_PRIV_WORLD);
+    component.push({ count: 1 });
+    component.push({ count: 2 });
+    component.shift();
+    expect(component.$list.children.length).toBe(1);
+    expect((component.$list.children[0] as HelloPrivItem).count).toBe(2);
+    expect((component.$list.children[0] as HelloPrivItem).index).toBe(0);
+  });
+
+  test('splice inserts and removes elements', () => {
+    const component = selectComponent<HelloPrivWorld>(HELLO_PRIV_WORLD);
+    component.push({ count: 1 });
+    component.push({ count: 3 });
+    component.splice(1, 0, { count: 2 });
+    expect(component.$list.children.length).toBe(3);
+    expect((component.$list.children[0] as HelloPrivItem).count).toBe(1);
+    expect((component.$list.children[1] as HelloPrivItem).count).toBe(2);
+    expect((component.$list.children[2] as HelloPrivItem).count).toBe(3);
+  });
+
+  test('item reactivity works through private proxy', () => {
+    const component = selectComponent<HelloPrivWorld>(HELLO_PRIV_WORLD);
+    component.push({ count: 0 });
+    const item = component.$list.children[0] as HelloPrivItem;
+    component.updateItem(0, 'count', 7);
+    expect(item.count).toBe(7);
+  });
+
+});

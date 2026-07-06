@@ -245,6 +245,7 @@ export function Prop(normalize?: (value: any) => any): any {
     const symbolType = Symbol(`${propertyKey}:type`);
     const symbolMeta = Symbol(`${propertyKey}:meta`);
     context.addInitializer(function (this: any) {
+      if (context.private) { return; }
       Reflect.defineProperty(this, propertyKey, {
         get: () => {
           if (this[symbolType] === 'object') {
@@ -323,6 +324,9 @@ export function Prop(normalize?: (value: any) => any): any {
       this[symbolType] = getSymbolType(initialValue);
       if (this[symbolType] === 'array') {
         this[symbol] = initialValue;
+        if (context.private) {
+          return createProxy(initialValue);
+        }
         return new Proxy(initialValue, {
           get: (target, key) => {
             if (key === meta) {
@@ -345,6 +349,10 @@ export function Prop(normalize?: (value: any) => any): any {
         });
       }
       // todo watch objects???
+      if (context.private) {
+        this[symbol] = normalize ? normalize(initialValue) : initialValue;
+        return this[symbol];
+      }
       this[symbol] = normalize
         ? normalize(this.getAttribute(propertyKey) ?? initialValue)
         : this.getAttribute(propertyKey) ?? initialValue;
