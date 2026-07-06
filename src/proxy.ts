@@ -153,6 +153,7 @@ export function createProxy<T>(obj: T): RecursiveProxy<T> {
                 }
               }
             };
+          case Symbol.iterator:
           case Symbol.toPrimitive:
           case Symbol.toStringTag:
             return Reflect.get(target, prop);
