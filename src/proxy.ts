@@ -147,7 +147,13 @@ export function createProxy<T>(obj: T): RecursiveProxy<T> {
               const host = (element.getRootNode() as ShadowRoot).host;
               const hosts = observers.get(obj);
               if (hosts) {
-                hosts.delete(host);
+                const elements = hosts.get(host);
+                if (elements) {
+                  elements.delete(element);
+                  if (elements.size === 0) {
+                    hosts.delete(host);
+                  }
+                }
                 if (hosts.size === 0) {
                   observers.delete(obj);
                 }

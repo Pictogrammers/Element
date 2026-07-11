@@ -277,18 +277,24 @@ export function Prop(normalize?: (value: any) => any): any {
             if (!isArray(value)) {
               throw new PropError(`Array "${propertyKey}" (Prop) initialized already. Reassignments must be array type.`, Object.getOwnPropertyDescriptor(this, propertyKey)?.set);
             }
-            if (this[symbol] === value) {
+            const unproxyValue = value[isProxy] ? value[getTarget] : value;
+            if (this[symbol] === unproxyValue) {
               throw new Error('Setting an array to itself is not allowed.');
+            }
+            // Unwrap proxied items (e.g. from items.filter(...)) so observers
+            // stay keyed by the raw item objects.
+            for (let i = 0; i < unproxyValue.length; i++) {
+              const item = unproxyValue[i];
+              if (item && item[isProxy]) {
+                unproxyValue[i] = item[getTarget];
+              }
             }
             const proxified = createProxy(this[symbol]);
             if (proxified[hasObserver](this)) {
-              const unproxyValue = value[isProxy] ? value[getTarget] : value;
               proxified[swapObserver](this, unproxyValue);
-              this[symbol] = value;
               // render(this, propertyKey); // do we need to trigger this for arrays being remapped?
-            } else {
-              this[symbol] = value;
             }
+            this[symbol] = unproxyValue;
           }
           else {
             this[symbol] = normalize ? normalize(value) : value;
@@ -596,11 +602,90 @@ export function forEach({ container, items, type, create, connect, disconnect, u
   // Handle each mutation
   items[addObserver as any](container, (target: any, prop: any, args: any[]) => {
     if (prop === Mutation.swap) {
-        const oldLength = localItems.length;
-        items = createProxy(args[0]);
-        // re-use splice to delete old nodes and add new ones (performance?)
-        prop = Mutation.splice;
-        args = [0, oldLength, ...args[0]];
+      // Reconcile the newly assigned array against the current items by
+      // identity, reusing DOM nodes for items present in both arrays.
+      const newArr: any[] = args[0];
+      items = createProxy(newArr);
+      const newRaws = newArr.map((item: any) => raw(item));
+      const newSet = new Set(newRaws);
+      let changed = false;
+      // Remove items missing from the new array.
+      let write = 0;
+      for (let read = 0; read < localItems.length; read++) {
+        const rawItem = localItems[read];
+        if (newSet.has(rawItem)) {
+          localItems[write++] = rawItem;
+          continue;
+        }
+        if (isRendered(rawItem)) {
+          const $el = elementMap.get(rawItem)!;
+          disconnect && disconnect($el, createProxy(rawItem));
+          $el.remove();
+          createProxy(rawItem)[removeObserver as any]($el);
+          elementMap.delete(rawItem);
+        }
+        changed = true;
+      }
+      localItems.length = write;
+      // Reorder kept items when their relative order changed.
+      const newIndexes = new Map(newRaws.map((rawItem: any, i: number) => [rawItem, i]));
+      let ordered = true;
+      let previous = -1;
+      for (const rawItem of localItems) {
+        const newIndex = newIndexes.get(rawItem)!;
+        if (newIndex < previous) {
+          ordered = false;
+          break;
+        }
+        previous = newIndex;
+      }
+      if (!ordered) {
+        localItems.sort((a, b) => newIndexes.get(a)! - newIndexes.get(b)!);
+        localItems.forEach((rawItem) => {
+          const $el = elementMap.get(rawItem);
+          if ($el) container.appendChild($el);
+        });
+        changed = true;
+      }
+      // Insert added items, batching contiguous runs into single insertions.
+      const connectQueue: [HTMLElement, any][] = [];
+      for (let i = 0; i < newRaws.length; i++) {
+        if (localItems[i] === newRaws[i]) continue;
+        const anchor = i < localItems.length ? localItems[i] : undefined;
+        let runEnd = i;
+        while (runEnd < newRaws.length && newRaws[runEnd] !== anchor) runEnd++;
+        const runRaws = newRaws.slice(i, runEnd);
+        const domStart = renderedCountBefore(i);
+        const nItems: HTMLElement[] = [];
+        runRaws.forEach((rawItem: any) => {
+          const $new = newItem(rawItem, domStart + nItems.length);
+          if ($new !== null) {
+            nItems.push($new);
+            connectQueue.push([$new, rawItem]);
+          }
+        });
+        if (nItems.length > 0) {
+          if (domStart === 0) {
+            container.prepend(...nItems);
+          } else {
+            container.children[domStart - 1].after(...nItems);
+          }
+        }
+        localItems.splice(i, 0, ...runRaws);
+        changed = true;
+        i = runEnd - 1;
+      }
+      // Single index pass instead of one per mutation.
+      if (changed) {
+        for (let i = 0; i < container.children.length; i++) {
+          // @ts-ignore
+          container.children[i].index = i;
+        }
+      }
+      connectQueue.forEach(([$el, rawItem]) => {
+        connect && connect($el, createProxy(rawItem));
+      });
+      return;
     }
     switch(prop) {
       case Mutation.fill: {
@@ -628,6 +713,7 @@ export function forEach({ container, items, type, create, connect, disconnect, u
           const $el = elementMap.get(poppedRaw)!;
           disconnect && disconnect($el, createProxy(poppedRaw));
           $el.remove();
+          createProxy(poppedRaw)[removeObserver as any]($el);
           elementMap.delete(poppedRaw);
         }
         localItems.pop();
@@ -657,6 +743,7 @@ export function forEach({ container, items, type, create, connect, disconnect, u
           const $el = elementMap.get(shiftedRaw)!;
           disconnect && disconnect($el, createProxy(shiftedRaw));
           $el.remove();
+          createProxy(shiftedRaw)[removeObserver as any]($el);
           elementMap.delete(shiftedRaw);
         }
         localItems.shift();
@@ -694,6 +781,7 @@ export function forEach({ container, items, type, create, connect, disconnect, u
             const $el = elementMap.get(rawItem)!;
             disconnect && disconnect($el, createProxy(rawItem));
             $el.remove();
+            createProxy(rawItem)[removeObserver as any]($el);
             elementMap.delete(rawItem);
           }
         });

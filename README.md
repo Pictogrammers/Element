@@ -163,6 +163,19 @@ import UiItem from 'ui/item';
   }
 ```
 
+#### Replacing the Array
+
+Assigning a new array to a linked prop reconciles it against the current items by identity, so non-mutating methods like `filter()` can be used to update the list.
+
+```typescript
+this.options = this.options.filter((item) => !item.selected);
+```
+
+- Items present in both arrays keep their DOM node; no create or disconnect runs.
+- Items missing from the new array are removed from the DOM and disconnected.
+- Added items are created and inserted at their position; contiguous runs are inserted in a single operation.
+- Kept items that changed position are moved, not recreated.
+
 ### Methods
 
 Components can have methods for performing actions. For instance validating or resetting a form.

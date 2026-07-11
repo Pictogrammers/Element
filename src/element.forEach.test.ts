@@ -308,6 +308,230 @@ describe("forEach null type", () => {
     expect(($list.children[1] as HelloNullItem).count).toBe(3);
   });
 
+  test('replacement preserves rendered nodes around null-typed items', () => {
+    const component = selectComponent<HelloNullWorld>(HELLO_NULL_WORLD);
+    const { $list } = component;
+    const a = { count: 1 };
+    const hidden = { count: 2, hidden: true };
+    const c = { count: 3 };
+    component.items = [a, hidden, c];
+    expect($list.children.length).toBe(2);
+    const $c = $list.children[1];
+    component.items = [hidden, c, { count: 4 }];
+    expect($list.children.length).toBe(2);
+    expect($list.children[0]).toBe($c);
+    expect(($list.children[1] as HelloNullItem).count).toBe(4);
+    expect(($list.children[0] as HelloNullItem).index).toBe(0);
+    expect(($list.children[1] as HelloNullItem).index).toBe(1);
+  });
+
+});
+
+describe("forEach array replacement", () => {
+
+  const HELLO_SWAP_ITEM = 'hello-swap-item';
+
+  @Component({
+    selector: HELLO_SWAP_ITEM,
+    template: '<span part="count"></span>'
+  })
+  class HelloSwapItem extends HTMLElement {
+    @Prop() index: number;
+    @Prop() count: number = 0;
+    @Part() $count: HTMLSpanElement;
+
+    render() {
+      this.$count.textContent = `${this.count}`;
+    }
+  }
+
+  const HELLO_SWAP_WORLD = 'hello-swap-world';
+
+  let createLog: number[] = [];
+  let disconnectLog: number[] = [];
+
+  @Component({
+    selector: HELLO_SWAP_WORLD,
+    template: '<div part="list"></div>'
+  })
+  class HelloSwapWorld extends HTMLElement {
+    @Prop() items: any[] = [];
+    @Part() $list: HTMLDivElement;
+
+    connectedCallback() {
+      forEach({
+        container: this.$list,
+        items: this.items,
+        type() { return HelloSwapItem; },
+        create(_, item) { createLog.push((item as any).count); },
+        disconnect(_, item) { disconnectLog.push((item as any).count); }
+      });
+    }
+  }
+
+  beforeEach(() => {
+    createLog = [];
+    disconnectLog = [];
+    document.body.appendChild(document.createElement(HELLO_SWAP_WORLD));
+  });
+
+  afterEach(() => {
+    while (document.body.firstChild) {
+      document.body.removeChild(document.body.firstChild);
+    }
+  });
+
+  test('reuses DOM nodes for items present in both arrays', () => {
+    const component = selectComponent<HelloSwapWorld>(HELLO_SWAP_WORLD);
+    const { $list } = component;
+    const a = { count: 1 };
+    const b = { count: 2 };
+    const c = { count: 3 };
+    component.items = [a, b, c];
+    const $a = $list.children[0];
+    const $c = $list.children[2];
+    createLog = [];
+    component.items = [a, c];
+    expect($list.children.length).toBe(2);
+    expect($list.children[0]).toBe($a);
+    expect($list.children[1]).toBe($c);
+    expect(createLog).toEqual([]);
+    expect(disconnectLog).toEqual([2]);
+    expect(($list.children[0] as HelloSwapItem).index).toBe(0);
+    expect(($list.children[1] as HelloSwapItem).index).toBe(1);
+  });
+
+  test('creates elements only for added items', () => {
+    const component = selectComponent<HelloSwapWorld>(HELLO_SWAP_WORLD);
+    const { $list } = component;
+    const a = { count: 1 };
+    component.items = [a];
+    const $a = $list.children[0];
+    createLog = [];
+    component.items = [a, { count: 2 }];
+    expect($list.children.length).toBe(2);
+    expect($list.children[0]).toBe($a);
+    expect(($list.children[1] as HelloSwapItem).count).toBe(2);
+    expect(createLog).toEqual([2]);
+    expect(disconnectLog).toEqual([]);
+  });
+
+  test('inserts added items between preserved nodes', () => {
+    const component = selectComponent<HelloSwapWorld>(HELLO_SWAP_WORLD);
+    const { $list } = component;
+    const a = { count: 1 };
+    const c = { count: 3 };
+    component.items = [a, c];
+    const $a = $list.children[0];
+    const $c = $list.children[1];
+    component.items = [a, { count: 2 }, c];
+    expect($list.children.length).toBe(3);
+    expect($list.children[0]).toBe($a);
+    expect(($list.children[1] as HelloSwapItem).count).toBe(2);
+    expect($list.children[2]).toBe($c);
+    expect(($list.children[0] as HelloSwapItem).index).toBe(0);
+    expect(($list.children[1] as HelloSwapItem).index).toBe(1);
+    expect(($list.children[2] as HelloSwapItem).index).toBe(2);
+  });
+
+  test('reorders preserved nodes without recreating them', () => {
+    const component = selectComponent<HelloSwapWorld>(HELLO_SWAP_WORLD);
+    const { $list } = component;
+    const a = { count: 1 };
+    const b = { count: 2 };
+    component.items = [a, b];
+    const $a = $list.children[0];
+    const $b = $list.children[1];
+    createLog = [];
+    component.items = [b, a];
+    expect($list.children.length).toBe(2);
+    expect($list.children[0]).toBe($b);
+    expect($list.children[1]).toBe($a);
+    expect(createLog).toEqual([]);
+    expect(disconnectLog).toEqual([]);
+    expect(($list.children[0] as HelloSwapItem).index).toBe(0);
+    expect(($list.children[1] as HelloSwapItem).index).toBe(1);
+  });
+
+  test('replacement with same content is a no-op for the DOM', () => {
+    const component = selectComponent<HelloSwapWorld>(HELLO_SWAP_WORLD);
+    const { $list } = component;
+    const a = { count: 1 };
+    const b = { count: 2 };
+    component.items = [a, b];
+    const $a = $list.children[0];
+    const $b = $list.children[1];
+    createLog = [];
+    component.items = [a, b];
+    expect($list.children.length).toBe(2);
+    expect($list.children[0]).toBe($a);
+    expect($list.children[1]).toBe($b);
+    expect(createLog).toEqual([]);
+    expect(disconnectLog).toEqual([]);
+  });
+
+  test('filter-style replacement preserves remaining nodes', () => {
+    const component = selectComponent<HelloSwapWorld>(HELLO_SWAP_WORLD);
+    const { $list } = component;
+    component.items = [{ count: 1 }, { count: 2 }, { count: 3 }];
+    const $one = $list.children[0];
+    const $three = $list.children[2];
+    createLog = [];
+    component.items = component.items.filter((item: any) => item.count !== 2);
+    expect($list.children.length).toBe(2);
+    expect($list.children[0]).toBe($one);
+    expect($list.children[1]).toBe($three);
+    expect(createLog).toEqual([]);
+    expect(disconnectLog).toEqual([2]);
+  });
+
+  test('items stay reactive after filter-style replacement', () => {
+    const component = selectComponent<HelloSwapWorld>(HELLO_SWAP_WORLD);
+    const { $list } = component;
+    component.items = [{ count: 1 }, { count: 2 }];
+    component.items = component.items.filter((item: any) => item.count !== 2);
+    component.items[0].count = 9;
+    const item = $list.children[0] as HelloSwapItem;
+    expect(item.count).toBe(9);
+    expect(item.$count.textContent).toBe('9');
+  });
+
+  test('binding stays live after replacement', () => {
+    const component = selectComponent<HelloSwapWorld>(HELLO_SWAP_WORLD);
+    const { $list } = component;
+    const a = { count: 1 };
+    component.items = [a];
+    component.items = [a, { count: 2 }];
+    component.items.push({ count: 3 });
+    expect($list.children.length).toBe(3);
+    component.items[0].count = 9;
+    expect(($list.children[0] as HelloSwapItem).count).toBe(9);
+  });
+
+  test('removed then re-added item renders and stays reactive', () => {
+    const component = selectComponent<HelloSwapWorld>(HELLO_SWAP_WORLD);
+    const { $list } = component;
+    const a = { count: 1 };
+    component.items = [a];
+    component.items = [];
+    expect($list.children.length).toBe(0);
+    component.items = [a];
+    expect($list.children.length).toBe(1);
+    component.items[0].count = 5;
+    expect(($list.children[0] as HelloSwapItem).count).toBe(5);
+  });
+
+  test('assigning the items proxy to itself throws and keeps the binding', () => {
+    const component = selectComponent<HelloSwapWorld>(HELLO_SWAP_WORLD);
+    const { $list } = component;
+    component.items = [{ count: 1 }];
+    expect(() => {
+      component.items = component.items;
+    }).toThrow('Setting an array to itself is not allowed.');
+    component.items.push({ count: 2 });
+    expect($list.children.length).toBe(2);
+  });
+
 });
 
 describe("forEach nested", () => {
