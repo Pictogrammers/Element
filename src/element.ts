@@ -235,6 +235,8 @@ function render(self: any, propertyKey: string) {
 
 function getSymbolType(value: any) {
   if (value === null) { return 'null' }
+  if (value instanceof Map) { return 'Map'; }
+  if (value instanceof Set) { return 'Set'; }
   return isArray(value) ? 'array' : typeof value;
 }
 
