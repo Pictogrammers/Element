@@ -142,6 +142,18 @@ export function Component(config: CustomElementConfig = {}) {
         throw new Error('You need to pass a template for an extended element.');
       }
 
+      if (!this[init]) {
+        // Elements created via document.createElement have their attributes
+        // set after the constructor ran, so bind them before connectedCallback.
+        for (const propertyKey of Object.keys(this.constructor.symbols ?? {})) {
+          const attribute = this.getAttribute(camelToDash(propertyKey));
+          const current = this[propertyKey];
+          if (attribute !== null && typeof current !== 'object' && `${current}` !== attribute) {
+            this[propertyKey] = attribute;
+          }
+        }
+      }
+
       const tags = new Set<string>();
       for (const ele of this.shadowRoot.querySelectorAll('*')) {
         if (ele.localName.indexOf('-') !== -1) {
@@ -361,9 +373,8 @@ export function Prop(normalize?: (value: any) => any): any {
         this[symbol] = normalize ? normalize(initialValue) : initialValue;
         return this[symbol];
       }
-      this[symbol] = normalize
-        ? normalize(this.getAttribute(propertyKey) ?? initialValue)
-        : this.getAttribute(propertyKey) ?? initialValue;
+      const attributeValue = this.getAttribute(camelToDash(propertyKey)) ?? initialValue;
+      this[symbol] = normalize ? normalize(attributeValue) : attributeValue;
       return this[symbol];
     };
   };
