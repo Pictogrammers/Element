@@ -34,7 +34,16 @@ class PropError extends Error {
   }
 }
 
+// TypeScript and esbuild only pass decorator metadata when Symbol.metadata
+// exists. Babel falls back to Symbol.for('Symbol.metadata'), so match it.
+(Symbol as any).metadata ??= Symbol.for('Symbol.metadata');
+
 export const index = Symbol('index');
+// Decorator metadata keys for every public @Prop
+// { [propertyKey]: symbol } holding the value
+const props = Symbol('props');
+// { [propertyKey]: symbol } holding the declared type, ex: 'boolean'
+const propTypes = Symbol('propTypes');
 const init = Symbol('init');
 const template = Symbol('template');
 const style = Symbol('style');
@@ -61,6 +70,36 @@ function camelToDash(str: string): string {
 
 function dashToCamel(str: string): string {
   return str.replace(/-([a-z])/g, m => m[1].toUpperCase());
+}
+
+/**
+ * Set a prop from an attribute value, converting the string to the
+ * declared prop type. Skips arrays, objects, and unchanged values.
+ */
+function setFromAttribute(self: any, propertyKey: string, attribute: string | null) {
+  const current = self[propertyKey];
+  // Arrays and objects can only be set as properties
+  if (current !== null && typeof current === 'object') {
+    return;
+  }
+  const typeSymbol = self.constructor[propTypes]?.[propertyKey];
+  let value: any = attribute;
+  switch (typeSymbol && self[typeSymbol]) {
+    case 'boolean':
+      value = normalizeBoolean(attribute);
+      break;
+    case 'number':
+      if (attribute === null) {
+        return;
+      }
+      value = Number(attribute);
+      break;
+  }
+  // Attributes present at creation are already bound by the @Prop initializer
+  if (value === current) {
+    return;
+  }
+  self[propertyKey] = value;
 }
 
 export function Component(config: CustomElementConfig = {}) {
@@ -147,9 +186,8 @@ export function Component(config: CustomElementConfig = {}) {
         // set after the constructor ran, so bind them before connectedCallback.
         for (const propertyKey of Object.keys(this.constructor.symbols ?? {})) {
           const attribute = this.getAttribute(camelToDash(propertyKey));
-          const current = this[propertyKey];
-          if (attribute !== null && typeof current !== 'object' && `${current}` !== attribute) {
-            this[propertyKey] = attribute;
+          if (attribute !== null) {
+            setFromAttribute(this, propertyKey, attribute);
           }
         }
       }
@@ -201,9 +239,17 @@ export function Component(config: CustomElementConfig = {}) {
     };
 
     cls.prototype.attributeChangedCallback = function (name: string, oldValue: string | null, newValue: string | null) {
-      const normalizedName = dashToCamel(name);
-      this[normalizedName] = newValue;
+      setFromAttribute(this, dashToCamel(name), newValue);
     };
+
+    // customElements.define() reads observedAttributes once, so they must be
+    // known now, not when the first instance runs its @Prop initializers.
+    const propSymbols = context.metadata?.[props];
+    if (propSymbols) {
+      cls.symbols = { ...propSymbols };
+      cls[propTypes] = { ...context.metadata[propTypes] };
+      cls.observedAttributes = Object.keys(propSymbols).map(camelToDash);
+    }
 
     // Base components may not define a selector
     context.addInitializer(function (this: any) {
@@ -258,6 +304,17 @@ export function Prop(normalize?: (value: any) => any): any {
     const symbol = Symbol(propertyKey);
     const symbolType = Symbol(`${propertyKey}:type`);
     const symbolMeta = Symbol(`${propertyKey}:meta`);
+    // Runs at class definition, before @Component, so it can register
+    // observedAttributes. Metadata inherits from the parent class.
+    const metadata = (context as any).metadata;
+    if (metadata && !context.private) {
+      for (const [key, value] of [[props, symbol], [propTypes, symbolType]] as const) {
+        if (!Object.hasOwn(metadata, key)) {
+          metadata[key] = { ...(metadata[key] ?? {}) };
+        }
+        metadata[key][propertyKey] = value;
+      }
+    }
     context.addInitializer(function (this: any) {
       if (context.private) { return; }
       Reflect.defineProperty(this, propertyKey, {
@@ -489,11 +546,8 @@ export function normalizeFloat(value: any): number {
 }
 
 export function normalizeBoolean(value: any): boolean {
-  return value === '' || value === true
-    ? true
-    : value === null || value === false
-      ? false
-      : value || true;
+  // Attribute presence (ex: "" or "disabled") is true, except "false"
+  return !(value === null || value === undefined || value === false || value === 'false');
 }
 
 export function normalizeString(value: any): string {
@@ -880,13 +934,8 @@ export function selectComponent<T>(tagName: string): T {
   }
   for (var it = tags.values(), tag = null; tag = it.next().value;) {
     if (!customElements.get(tag)) {
-      const namespaceMatch = tag.match(/^([^-]+)/);
-      if (namespaceMatch === null || namespaceMatch.length > 1) {
-        throw new Error('Failed to parse namespace.');
-      }
-      const namespace = namespaceMatch[1];
       const componentMatch = tag.match(/^[^-]+-(.+)/);
-      if (componentMatch === null || componentMatch.length > 1) {
+      if (componentMatch === null) {
         throw new Error('Failed to parse component name.');
       }
       const componentName = dashToCamel(componentMatch[1]);
